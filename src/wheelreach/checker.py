@@ -23,7 +23,7 @@ IGNORED = "IGNORED"
 # "could not verify" must never look like a pass.
 PROBLEM_VERDICTS = {BLOCKED_BY_REQUIRES_PYTHON, NO_WHEEL, UNKNOWN_METADATA}
 
-DEFAULT_PYTHON_SET = [(3, 10), (3, 11), (3, 12), (3, 13), (3, 14)]
+DEFAULT_PYTHON_SET = [(3, 11), (3, 12), (3, 13), (3, 14), (3, 15)]
 
 
 @dataclass
@@ -72,22 +72,22 @@ def check_version(
                 except ValueError:
                     # Unparseable metadata: the check is impossible, not a pass.
                     unknown_fn, unknown_spec = fn, spec
-                    break
+                    continue
                 if ok:
                     chosen = fn
                     break
                 if blocked_fn is None:
                     blocked_fn, blocked_spec = fn, spec
-            if unknown_fn is not None:
+            if chosen:
+                check.verdict = WHEEL_ELIGIBLE
+                check.wheel = chosen
+            elif unknown_fn is not None:
                 check.verdict = UNKNOWN_METADATA
                 check.detail = (
                     f"could not parse Requires-Python {unknown_spec!r} "
                     f"for {unknown_fn}"
                 )
                 check.wheel = unknown_fn
-            elif chosen:
-                check.verdict = WHEEL_ELIGIBLE
-                check.wheel = chosen
             else:
                 check.verdict = BLOCKED_BY_REQUIRES_PYTHON
                 check.detail = (
@@ -96,11 +96,24 @@ def check_version(
                 )
                 check.wheel = blocked_fn
         elif has_sdist:
-            check.verdict = NO_WHEEL_HAS_SDIST
-            check.detail = "no compatible wheel; sdist is published and might build"
+            spec = release.get("sdist_requires_python", release.get("requires_python"))
+            try:
+                ok = allows(spec, major, minor)
+            except ValueError:
+                check.verdict = UNKNOWN_METADATA
+                check.detail = f"could not parse sdist Requires-Python {spec!r}"
+            else:
+                if ok:
+                    check.verdict = NO_WHEEL_HAS_SDIST
+                    check.detail = "no compatible wheel; sdist is published and might build"
+                else:
+                    check.verdict = BLOCKED_BY_REQUIRES_PYTHON
+                    check.detail = f"sdist Requires-Python {spec!r} excludes Python {major}.{minor}"
         else:
             check.verdict = NO_WHEEL
             check.detail = "no compatible wheel and no sdist published"
+            if release.get("yanked_wheels") or release.get("yanked_sdist"):
+                check.detail += "; yanked files are excluded"
         results.append(check)
     return results
 
@@ -121,14 +134,16 @@ def check_package(
     ordered = sort_versions_newest_first(versions)
     if only is not None:
         ordered = [only] if only in releases else []
-    if limit is not None:
-        ordered = ordered[:limit]
     results: list[Check] = []
+    checked = 0
     for version in ordered:
+        if limit is not None and checked >= limit:
+            break
         if version in ignored:
             results.append(Check(version=version, python=pythons[0], verdict=IGNORED,
                                  detail="ignored by config"))
             continue
+        checked += 1
         release = releases.get(version) or {}
         results.extend(check_version(version, release, pythons, expected_python))
     return results
