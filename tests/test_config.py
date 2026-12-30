@@ -1,5 +1,6 @@
 """Tests for [tool.wheelreach] config loading."""
-from wheelreach.config import load_config_file, merge_config
+import pytest
+from wheelreach.config import ConfigError, load_config_file, merge_config
 
 
 def test_load_config(tmp_path):
@@ -11,8 +12,8 @@ def test_load_config(tmp_path):
 
 
 def test_missing_file_gives_defaults(tmp_path):
-    cfg = load_config_file(str(tmp_path / "nope.toml"))
-    assert cfg == {"python_set": None, "ignore": [], "expected_python": None}
+    with pytest.raises(ConfigError):
+        load_config_file(str(tmp_path / "nope.toml"))
 
 
 def test_expected_python_from_file_and_cli(tmp_path):
