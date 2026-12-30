@@ -1,12 +1,7 @@
-"""Parse wheel filenames and test compatibility with a target interpreter.
+"""Parse wheel filenames for regular CPython on Linux x86-64.
 
-Target model is deliberately narrow and honest: CPython on Linux x86-64.
-A wheel is compatible with CPython 3.X on linux_x86_64 when:
-- a python tag matches: cp3X itself, a forward-compatible abi3 tag built for
-  an older 3.Y, or a generic py3 / py2.py3 tag; and
-- the abi tag is compatible: cp3X (or cp3Xm/cp3Xt...), abi3, or none; and
-- the platform tag covers linux_x86_64: any, linux_x86_64, or a
-  manylinux* / musllinux* x86_64 tag.
+Wheel Python and ABI tags are evaluated as pairs. Linux x86-64, manylinux,
+musllinux and platform-independent wheels are accepted by this model.
 """
 from __future__ import annotations
 
@@ -22,7 +17,7 @@ def parse_wheel_filename(filename: str) -> dict | None:
         return None
     stem = filename[:-4]
     parts = stem.split("-")
-    if len(parts) < 5:
+    if len(parts) < 5 or any(not part or any(not tag for tag in part.split(".")) for part in parts):
         return None
     pythontag, abitag, platformtag = parts[-3], parts[-2], parts[-1]
     return {
@@ -33,28 +28,21 @@ def parse_wheel_filename(filename: str) -> dict | None:
     }
 
 
-def _python_tag_matches(python_tags: list[str], major: int, minor: int) -> bool:
+def _pair_matches(py: str, abi: str, major: int, minor: int) -> bool:
     want = f"cp{major}{minor}"
-    for tag in python_tags:
-        if tag == want:
-            return True
-        if tag in ("py3", "py2.py3"):
-            return True
-        m = _CP_TAG.match(tag)
-        # abi3 wheels built for an older 3.Y run on newer 3.X
-        if m and int(m.group(1)) <= minor:
-            return True
-    return False
-
-
-def _abi_tag_matches(abi_tags: list[str], major: int, minor: int) -> bool:
-    want_prefix = f"cp{major}{minor}"
-    for tag in abi_tags:
-        if tag in ("abi3", "none"):
-            return True
-        if tag == want_prefix or tag.startswith(want_prefix):
-            return True
-    return False
+    if abi == want:
+        return py == want
+    match = re.fullmatch(r"cp(\d)(\d+)", py)
+    if abi == "abi3":
+        return bool(match and int(match.group(1)) == major and int(match.group(2)) <= minor)
+    if abi != "none":
+        return False
+    if match:
+        return py == want
+    if py == f"py{major}":
+        return True
+    generic = re.fullmatch(r"py(\d)(\d+)", py)
+    return bool(generic and int(generic.group(1)) == major and int(generic.group(2)) <= minor)
 
 
 def _platform_tag_matches(platform_tags: list[str]) -> bool:
@@ -73,8 +61,7 @@ def _platform_tag_matches(platform_tags: list[str]) -> bool:
 def wheel_supports(parsed: dict, major: int = 3, minor: int = 10) -> bool:
     """True if a parsed wheel filename installs on CPython major.minor / linux x86-64."""
     return (
-        _python_tag_matches(parsed["python_tags"], major, minor)
-        and _abi_tag_matches(parsed["abi_tags"], major, minor)
+        any(_pair_matches(py, abi, major, minor) for py in parsed["python_tags"] for abi in parsed["abi_tags"])
         and _platform_tag_matches(parsed["platform_tags"])
     )
 
