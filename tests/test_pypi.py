@@ -36,7 +36,7 @@ def test_parses_releases():
     assert info["releases"]["2.0"]["has_sdist"] is True
     assert info["releases"]["2.0"]["wheel_requires_python"] == {
         "p-2.0-py3-none-any.whl": ">=3.10"}
-    assert info["releases"]["1.0"]["wheels"] == []
+    assert "1.0" not in info["releases"]
 
 
 def test_404_becomes_not_found():
