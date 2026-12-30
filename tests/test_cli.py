@@ -13,7 +13,7 @@ CLEAN_INFO = {"versions": ["1.0"], "releases": {"1.0": CLEAN_RELEASE}}
 
 
 def patch_pypi(monkeypatch, info, fail=False):
-    def _pypi(name):
+    def _pypi(name, **kwargs):
         if fail:
             from wheelreach.http import FetchError
             raise FetchError("boom")
