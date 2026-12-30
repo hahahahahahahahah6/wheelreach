@@ -22,7 +22,17 @@ def fetch(url: str, timeout: int = 30) -> tuple[bytes, dict]:
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read(), dict(resp.headers)
+            chunks = []
+            size = 0
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > 64 * 1024 * 1024:
+                    raise FetchError(f"GET {url}: response exceeds 64 MiB")
+                chunks.append(chunk)
+            return b"".join(chunks), dict(resp.headers)
     except urllib.error.HTTPError as exc:
         raise FetchError(f"GET {url}: HTTP {exc.code}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
