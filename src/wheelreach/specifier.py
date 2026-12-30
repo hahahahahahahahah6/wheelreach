@@ -60,26 +60,35 @@ def _matches_one(python: tuple[int, int], op: str, ver: tuple) -> bool:
         # ~=3.11 means >=3.11, ==3.*
         if len(ver) < 2:
             raise ValueError(f"~= needs at least major.minor, got {ver}")
-        return _cmp(python, ver) >= 0 and python[0] == ver[0]
+        return _cmp(python, ver) >= 0 and python[:min(len(ver) - 1, 2)] == ver[:2][:min(len(ver) - 1, 2)]
     raise ValueError(f"unknown operator {op!r}")
 
 
-def allows(spec: str | None, major: int, minor: int) -> bool:
-    """True if Python (major, minor) satisfies a Requires-Python specifier.
-
-    Empty/None specifier allows everything. Raises ValueError on garbage.
-    """
-    if not spec or not spec.strip():
-        return True
-    python = (major, minor)
+def _parse_spec(spec: str | None) -> list:
+    if spec is None or (isinstance(spec, str) and not spec.strip()):
+        return []
+    if not isinstance(spec, str):
+        raise ValueError("specifier must be a string")
+    clauses = []
     for clause in spec.split(","):
-        clause = clause.strip()
-        if not clause:
-            continue
-        m = _CLAUSE.match(clause)
+        m = _CLAUSE.fullmatch(clause.strip())
         if not m:
             raise ValueError(f"unsupported Requires-Python clause {clause!r}")
-        op, ver_text = m.group(1), m.group(2)
-        if not _matches_one(python, op, _parse_version(ver_text)):
-            return False
-    return True
+        op, text = m.groups()
+        ver = _parse_version(text)
+        if "*" in ver and (ver[-1] != "*" or ver.count("*") != 1 or op not in ("==", "!=")):
+            raise ValueError(f"invalid wildcard in {clause!r}")
+        if op == "~=" and len(ver) < 2:
+            raise ValueError("~= needs at least major.minor")
+        clauses.append((op, ver))
+    return clauses
+
+
+def validate(spec: str | None) -> None:
+    """Raise ValueError if a specifier is malformed."""
+    _parse_spec(spec)
+
+
+def allows(spec: str | None, major: int, minor: int) -> bool:
+    """Evaluate all parsed clauses at major.minor granularity."""
+    return all(_matches_one((major, minor), op, ver) for op, ver in _parse_spec(spec))
